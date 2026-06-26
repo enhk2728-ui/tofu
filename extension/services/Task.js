@@ -1,7 +1,7 @@
 import TaskError from "./TaskError.js";
 import Storage  from "../storage.js";
 
-export default class Task {
+export default class Task extends EventTarget {
     /**
      * Parse HTML
      * @param {string} html
@@ -80,5 +80,6 @@ export default class Task {
      */
     step() {
         this.completion += 1;
+        this.dispatchEvent(new Event('taskstep'));
     }
 }

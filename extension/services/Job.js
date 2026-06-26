@@ -185,6 +185,11 @@ export default class Job extends EventTarget {
                 isOtherUser
             );
 
+            // 将 task step 事件转发为 Service progress 事件，驱动进度条刷新
+            task.addEventListener('taskstep', () => {
+                this._service.dispatchEvent(new Event('progress'));
+            });
+
             taskQueue.enqueue(task);
         }
 

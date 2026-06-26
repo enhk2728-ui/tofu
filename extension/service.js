@@ -44,7 +44,7 @@ export default class Service extends EventTarget {
         return {
             _currentJob: this._currentJob ? this._currentJob.toJSON() : null, // 序列化当前任务
             _ports: Array.from(this._ports.entries()), // 将 Map 转换为数组
-            _jobQueueTasks: this._jobQueue.promises.length > 0 ? this._jobQueue.promises : [], // 保存任务队列内容
+            _jobQueueTasks: this._jobQueue.queuedItems.map(job => job.toJSON()), // 保存队列中的 Job 数据（非 Promise）
             _status: this._status,
             lastRequest: this.lastRequest,
             _debug: this._debug
@@ -59,11 +59,12 @@ export default class Service extends EventTarget {
         instance.lastRequest = json.lastRequest;
         instance._debug = json._debug;
 
-        // 重新初始化任务队列
+        // 重新初始化任务队列 - 用 Job.fromJSON 恢复 Job 对象（非 taskFromJSON）
         instance._jobQueue = new AsyncBlockingQueue();
         if (json._jobQueueTasks && json._jobQueueTasks.length > 0) {
-            for (let taskJson of json._jobQueueTasks) {
-                instance._jobQueue.enqueue(taskFromJSON(taskJson, service.fetch, service.logger, service.storage));
+            for (let jobJson of json._jobQueueTasks) {
+                let job = Job.fromJSON(jobJson, service, service.storage);
+                instance._jobQueue.enqueue(job);
             }
         }
 

@@ -220,6 +220,17 @@ export default class ServicePanel {
             this.$logs.parent().removeClass('is-hidden');
         }
         this.onStateChange(service);
+
+        // 跨页面进度感知：backup.html 中的 Service 运行 job 时，
+        // 通过 chrome.storage.session 的变化感知进度更新
+        chrome.storage.onChanged.addListener((changes, areaName) => {
+            if (areaName === 'session' && changes.serviceState) {
+                let newState = changes.serviceState.newValue;
+                if (newState && newState._currentJob) {
+                    this._renderFromStoredJob(newState._currentJob);
+                }
+            }
+        });
     }
 
     onLog(entry) {
@@ -264,10 +275,38 @@ export default class ServicePanel {
         if (!currentJob || !currentJob.tasks) {
             return;
         }
-        for (let task of currentJob.tasks) {
+        this._renderTasks(currentJob.tasks, currentJob.currentTask);
+    }
+
+    /**
+     * 从存储恢复的 Job 数据渲染进度 - 用于跨页面进度感知
+     * @param {Object} storedJob — Job.toJSON() 序列化后的数据
+     */
+    _renderFromStoredJob(storedJob) {
+        this.$job.empty();
+        if (!storedJob.tasks) {
+            return;
+        }
+        // 从序列化数据构建轻量渲染对象
+        let tasks = storedJob.tasks;
+        let currentTaskType = storedJob._currentTask ? storedJob._currentTask.taskType : null;
+        for (let taskJson of tasks) {
+            let $task = $(TEMPLATE_TASK);
+            if (taskJson.taskType === currentTaskType) {
+                $task.addClass('is-selected');
+            }
+            $task.find('.progress').val(taskJson.completion).attr('max', taskJson.total);
+            // 从 taskType 派生的中文名（与各 Task 子类 name getter 一致）
+            $task.find('.task-name').text(taskJson.taskType);
+            $task.appendTo(this.$job);
+        }
+    }
+
+    _renderTasks(tasks, currentTask) {
+        for (let task of tasks) {
             console.log("类名: ", task.constructor.name);
             let $task = $(TEMPLATE_TASK);
-            if (task === currentJob.currentTask) {
+            if (task === currentTask) {
                 $task.addClass('is-selected');
             }
             $task.find('.progress').val(task.completion).attr('max', task.total);
@@ -277,9 +316,6 @@ export default class ServicePanel {
     }
 
     static async render() {
-        // await new Promise(resolve => {
-        //     chrome.runtime.sendMessage({ action: "ServicePanel" }, resolve);
-        // });
         let service = await Service.getInstance()
         return new ServicePanel('.page-tab-content[name="service"]', service);
     }

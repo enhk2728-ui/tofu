@@ -27,6 +27,12 @@ const ACCOUNT_TEMPLATE = `\
   </div>
 </article>`;
 
+const TEMPLATE_TASK = `\
+<tr>
+  <td width="20%" class="task-name"></td>
+  <td><progress class="progress is-info"></progress></td>
+</tr>`;
+
 
 class AccountList {
     constructor(selector) {
@@ -136,13 +142,17 @@ class TaskModal {
                 }
             }
             let job = await modal.createJob(targetUserId);
-            // await new Promise(resolve => setTimeout(resolve, 5000));
             if (job) {
-                // console.log("等待5s")
                 modal.close();
-                // window.open(chrome.runtime.getURL('options.html#service'));
-                location.href = chrome.runtime.getURL('options.html#service'); // 在当前页面跳转
-                // history.pushState({}, '', 'options.html#service');
+                // 在当前页面内显示进度面板，不再跳转到 options.html
+                // 跳转会销毁当前页面上下文，导致 Service 实例被销毁，
+                // options.html 拿到的是另一个实例，看不到 currentJob
+                let service = await Service.getInstance();
+                let panel = new ServicePanelInline('#service-panel', service);
+                document.querySelector('#goto-service')
+                    .setAttribute('href', chrome.runtime.getURL('options.html#service'));
+                panel.show();
+                panel.onProgress(service);
             }
         });
 
@@ -165,9 +175,6 @@ class TaskModal {
         console.log("createJob tasks", tasks)
         const service = await Service.getInstance();
         console.log("createJob service", service)
-        // 延时 3 秒
-        // await new Promise(resolve => setTimeout(resolve, 3000));
-        // console.log("等待3s后")
         let job = await service.createJob(targetUserId, null, tasks);
         return job;
     }
@@ -192,6 +199,70 @@ class TaskModal {
         return this.element.querySelector('.enable-target-user').checked;
     }
 }
+
+
+/**
+ * 备份进度面板 - 在 backup.html 内显示任务进度
+ * 监听本地 Service 的 statechange/progress 事件，渲染任务进度表
+ */
+class ServicePanelInline {
+    constructor(selector, service) {
+        this.panel = document.querySelector(selector);
+        this.service = service;
+        this.$job = $(this.panel).find('.job');
+        this.$status = $(this.panel).find('.service-status');
+
+        service.addEventListener('statechange', event => this.onStateChange(event.target));
+        service.addEventListener('progress', event => this.onProgress(event.target));
+        this.onStateChange(service);
+    }
+
+    onStateChange(service) {
+        let statusName;
+        switch (service.status) {
+            case Service.STATE_STOPPED:
+                statusName = '已停止';
+                break;
+            case Service.STATE_START_PENDING:
+                statusName = '等待任务';
+                break;
+            case Service.STATE_STOP_PENDING:
+                statusName = '正在停止';
+                break;
+            case Service.STATE_RUNNING:
+                statusName = '运行中';
+                break;
+        }
+        this.$status.text(statusName);
+        this.onProgress(service);
+    }
+
+    onProgress(service) {
+        this.$job.empty();
+        let currentJob = service.currentJob;
+        if (!currentJob || !currentJob.tasks) {
+            return;
+        }
+        for (let task of currentJob.tasks) {
+            let $task = $(TEMPLATE_TASK);
+            if (task === currentJob.currentTask) {
+                $task.addClass('is-selected');
+            }
+            $task.find('.progress').val(task.completion).attr('max', task.total);
+            $task.find('.task-name').text(task.name);
+            $task.appendTo(this.$job);
+        }
+    }
+
+    show() {
+        this.panel.classList.remove('is-hidden');
+    }
+
+    hide() {
+        this.panel.classList.add('is-hidden');
+    }
+}
+
 
 class BackupDbModal {
     constructor(selector) {
@@ -238,7 +309,7 @@ class Toolbar {
                 let blob = new Blob([await storage.dump(progress => {
                     modal.onProgress(progress);
                 })], {type: "application/zip"});
-                FileSaver.saveAs(blob, 'tofu-db-backup.zip');    
+                FileSaver.saveAs(blob, 'tofu-db-backup.zip');
             } catch (msg) {
                 alert(msg);
             } finally {
@@ -260,7 +331,7 @@ class Toolbar {
                 var message = `成功：${result.successes.length}\n`;
                 for (let success of result.successes) {
                     message += `- ${success.database}\n`;
-                }    
+                }
                 message += `失败：${result.failures.length}\n`;
                 for (let failure of result.failures) {
                     message += `- ${failure.database}：${failure.error}\n`;
